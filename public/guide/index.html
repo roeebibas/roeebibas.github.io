@@ -24,7 +24,7 @@ const key=await crypto.subtle.importKey('raw',from64(token),'AES-GCM',false,['de
 const unlock=(b,id)=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:aad(id)},key,b.slice(12));
 async function unpack(id){
  if(!/^[a-z][0-9]*$/.test(id))throw Error();
- const r=await fetch(new URL(id+'.bin',home),{credentials:'omit',referrerPolicy:'no-referrer'});
+ const r=await fetch(new URL(id+'.bin'+(id==='a'?'?v=14':''),home),{credentials:'omit',referrerPolicy:'no-referrer'});
  if(!r.ok)throw Error();
  const plain=await unlock(new Uint8Array(await r.arrayBuffer()),id);
  return new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
