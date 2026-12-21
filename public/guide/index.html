@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="he" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+<meta name="referrer" content="no-referrer"><link rel="icon" href="data:,">
+<title>גישה פרטית</title>
+<style id="cover">*{box-sizing:border-box}body{margin:0;display:grid;min-height:100svh;place-items:center;background:#f2f6f1;color:#143e38;text-align:center;font:17px/1.6 Arial,sans-serif}main{padding:30px;max-width:470px}h1{font-size:26px;margin:18px 0 4px}p{margin:0;color:#4c6660}svg{background:#deece2;border-radius:50%;padding:17px}</style></head>
+<body><main role="status"><svg width="70" height="70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0110 0v3M12 15v2"/></svg><h1>התוכן נעול</h1><p>כדי לפתוח אותו צריך להשתמש בקישור הפרטי המלא שקיבלת.</p></main>
+<script>
+(async()=>{
+'use strict';
+const home=new URL('./',location.href),args=new URLSearchParams(location.hash.slice(1)),token=args.get('k')||'';
+addEventListener('hashchange',()=>location.reload());
+if(!/^[A-Za-z0-9_-]{43}$/.test(token))return;
+const note=document.querySelector('main p'),heading=document.querySelector('h1');
+heading.textContent='פותחים את התוכן הפרטי';
+note.textContent='הפענוח מתבצע במכשיר הזה.';
+if(!window.crypto?.subtle||!window.DecompressionStream){heading.textContent='נדרש דפדפן עדכני';note.textContent='אפשר לפתוח את הקישור המלא בגרסה עדכנית של Chrome, Safari, Firefox או Edge.';return}
+const from64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const to64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const aad=s=>new TextEncoder().encode(s);
+try{
+const key=await crypto.subtle.importKey('raw',from64(token),'AES-GCM',false,['decrypt','encrypt']);
+const unlock=(b,id)=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:aad(id)},key,b.slice(12));
+async function unpack(id){
+ if(!/^[a-z][0-9]*$/.test(id))throw Error();
+ const r=await fetch(new URL(id+'.bin',home),{credentials:'omit',referrerPolicy:'no-referrer'});
+ if(!r.ok)throw Error();
+ const plain=await unlock(new Uint8Array(await r.arrayBuffer()),id);
+ return new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+}
+const second=args.get('v')==='2',base=new URL(second?'trip/':'./',home);
+const pack=await unpack(second?'b':'a');
+let route=new URL(base);
+route.search=args.get('q')||'';route.hash=args.get('h')||'';
+const link=u=>{const p=new URLSearchParams({k:token});if(u.pathname===new URL('trip/',home).pathname)p.set('v','2');if(u.search)p.set('q',u.search.slice(1));if(u.hash)p.set('h',u.hash.slice(1));return home.href+'#'+p};
+const v={view:()=>new URL(route),replace(u){route=new URL(u);history.replaceState(null,'',link(u))},link,async snapshot(list){
+ const iv=crypto.getRandomValues(new Uint8Array(12)),box=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad('selection')},key,aad(JSON.stringify(list)));
+ return link(new URL('?saved=1',home))+'&s='+to64([...iv,...new Uint8Array(box)])
+}};
+const selected=args.get('s');
+if(!second&&selected&&selected.length<=10000){
+ const list=JSON.parse(new TextDecoder().decode(await unlock(from64(selected),'selection')));
+ v.imported=pack.data.properties.map(p=>p.id).filter(id=>list.includes(id));
+}
+window.privateView=v;
+const docs=new Map();
+for(const [name,[mime,body]] of Object.entries(pack.docs))docs.set(name,URL.createObjectURL(new Blob([from64(body)],{type:mime})));
+const loading=new Map(),photos=new Map();
+async function picture(img){
+ const file=img.dataset.pic,id=pack.pictures[file];if(!id)return;
+ if(!photos.has(file)){
+  if(!loading.has(id))loading.set(id,unpack(id).then(items=>{for(const [file,body] of Object.entries(items))photos.set(file,URL.createObjectURL(new Blob([from64(body)],{type:'image/jpeg'})))}).catch(()=>loading.delete(id)));
+  await loading.get(id)
+ }
+ if(photos.has(file)){img.src=photos.get(file);const a=img.closest('a[data-zoom]');if(a)a.href=img.src}
+}
+const watch=window.IntersectionObserver?new IntersectionObserver(events=>events.forEach(e=>{if(e.isIntersecting){watch.unobserve(e.target);picture(e.target)}}),{rootMargin:'480px'}):null;
+function setup(el){
+ if(el.tagName==='IMG'){if(watch)watch.observe(el);else picture(el);return}
+ const ref=el.getAttribute('href');
+ if(docs.has(ref)){el.href=docs.get(ref);if(el.hasAttribute('download'))el.download=ref.slice(2);return}
+ if(ref.startsWith('./')||ref.startsWith('../')||ref.startsWith('#'))el.href=link(new URL(ref,route))
+}
+const sel='img[data-pic],a[href]';
+function scan(n){if(n.nodeType!==1)return;if(n.matches(sel))setup(n);n.querySelectorAll(sel).forEach(setup)}
+const observer=new MutationObserver(records=>records.forEach(m=>m.addedNodes.forEach(scan)));
+document.title=pack.title;
+document.querySelector('link[rel=icon]').href=pack.logo;
+document.getElementById('cover').remove();
+for(const css of pack.css){const s=document.createElement('style');s.textContent=css;document.head.append(s)}
+document.body.innerHTML=pack.body;
+scan(document.body);observer.observe(document.body,{subtree:true,childList:true});
+document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;const dest=new URL(a.href);if(dest.origin!==home.origin||dest.pathname!==home.pathname)return;
+const p=new URLSearchParams(dest.hash.slice(1));if((p.get('v')==='2')!==second||p.get('q')!==(route.search.slice(1)||null))return;
+const h=p.get('h');if(h?.startsWith('place='))return;e.preventDefault();if(h)document.getElementById(h)?.scrollIntoView();else window.scrollTo(0,0)
+});
+for(const src of pack.js){const s=document.createElement('script');s.textContent=src;document.body.append(s);s.remove()}
+if(route.hash==='#main')requestAnimationFrame(()=>document.getElementById('main')?.scrollIntoView());
+}catch(e){heading.textContent='התוכן נעול';note.textContent='לא הצלחנו לפתוח את התוכן. כדאי לבדוק שהקישור הועתק במלואו ושהמכשיר מחובר לאינטרנט.'}
+})();
+</script></body></html>
