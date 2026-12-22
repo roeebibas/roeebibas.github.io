@@ -108,7 +108,9 @@ if(!second){
   return out;
  };
  pack.js=pack.js.map(src=>src
+  .replace('.then(d=>{\n data=d;tracking.refresh();', '.then(async d=>{\n data=d;await tracking.refresh();')
   .replace('records=v;rev=r.rev','records=v;rev=r.rev;if(privateView.applyArchive(data,records)){render()}')
+  .replace(":'מחיר שהוזן ידנית',n,nightly:",":(r.source==='website'?'מחיר באתר הספק':'מחיר שהוזן ידנית'),n,nightly:")
   .replace('sheetBytes(rateBook,','sheetBytes(privateView.activeWorkbook(rateBook),')
  );
 }
