@@ -75,6 +75,43 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(!a|
 const p=new URLSearchParams(dest.hash.slice(1));if((p.get('v')==='2')!==second||p.get('q')!==(route.search.slice(1)||null))return;
 const h=p.get('h');if(h?.startsWith('place='))return;e.preventDefault();if(h)document.getElementById(h)?.scrollIntoView();else window.scrollTo(0,0)
 });
+// Use the private sync state to keep archived entries out of the guide and exports.
+if(!second){
+ const retired=new Set();
+ v.applyArchive=(data,records)=>{
+  for(const [id,row] of Object.entries(records))if(row?.archived===true)retired.add(id);
+  const previous=data.properties;
+  data.properties=previous.filter(p=>!retired.has(p.id));
+  return previous.length!==data.properties.length;
+ };
+ v.activeWorkbook=files=>{
+  if(!retired.size)return files;
+  const out={...files};
+  for(const [path,xml] of Object.entries(files)){
+   const sheet=path.match(/^xl\/worksheets\/sheet(\d+)\.xml$/);
+   if(!sheet)continue;
+   const hidden=new Set();
+   out[path]=xml.replace(/<x:row r="(\d+)"[^>]*>[\s\S]*?<\/x:row>/g,(row,n)=>{
+    const id=row.match(/\[\[price\|([^|]+)\|/)?.[1];
+    if(!retired.has(id))return row;
+    hidden.add(+n);
+    return '<x:row r="'+n+'" hidden="1"/>';
+   });
+   if(!hidden.size)continue;
+   const num=sheet[1];
+   for(const name of ['xl/comments'+num+'.xml','xl/threadedcomments/threadedcomment'+num+'.xml']){
+    if(out[name])out[name]=out[name].replace(/<(x:comment|xltc:threadedComment) ref="[A-Z]+(\d+)"[^>]*>[\s\S]*?<\/\1>/g,(s,t,n)=>hidden.has(+n)?'':s);
+   }
+   const notes='xl/drawings/vmldrawing'+(num==='1'?'':num)+'.vml';
+   if(out[notes])out[notes]=out[notes].replace(/<v:shape [\s\S]*?<\/v:shape>/g,s=>hidden.has(Number(s.match(/<x:Row>(\d+)/)?.[1])+1)?'':s);
+  }
+  return out;
+ };
+ pack.js=pack.js.map(src=>src
+  .replace('records=v;rev=r.rev','records=v;rev=r.rev;if(privateView.applyArchive(data,records)){render()}')
+  .replace('sheetBytes(rateBook,','sheetBytes(privateView.activeWorkbook(rateBook),')
+ );
+}
 for(const src of pack.js){const s=document.createElement('script');s.textContent=src;document.body.append(s);s.remove()}
 if(route.hash==='#main')requestAnimationFrame(()=>document.getElementById('main')?.scrollIntoView());
 }catch(e){heading.textContent='התוכן נעול';note.textContent='לא הצלחנו לפתוח את התוכן. כדאי לבדוק שהקישור הועתק במלואו ושהמכשיר מחובר לאינטרנט.'}
